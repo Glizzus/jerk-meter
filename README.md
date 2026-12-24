@@ -1,0 +1,33 @@
+# Jerk meter
+
+One huge number for an iPhone lying flat in the car. It shows how jerky the driving is and turns red when it's rough.
+
+- **Start:** open the page in Safari and tap the number. It's dim gray until readings arrive, then white.
+- **The number:** jerk in m/s³, rounded down. Jerk is how fast acceleration changes, so holding the brake steadily reads near 0 and the lurch as it grabs or lets go reads high.
+- **Red:** 3 and up. Change `RED_AT` at the top of `site/physics.js`.
+
+The phone can point any way and sit a little tilted. Up-and-down motion is ignored. Kicks shorter than about 70 ms are dropped, jerk is the slope of acceleration over half a second, and a peak stays up for one second before it fades.
+
+## Files
+
+- `site/physics.js`: the math
+- `site/app.js`: the sensor, the tap and the number
+- `site/keepawake.js`: keeps the screen on
+- `site/sw.js`: the saved copy for opening with no signal
+- `test/drive.js`: fake drives
+
+## Tests
+
+`npm ci && npm test` runs the math tests, then plays the fake drives into the real page in headless Chromium. It writes pictures of the page to `screenshots/`.
+
+## Hosting
+
+`site/` is plain files, with no build step. Any HTTPS host works. iPhones give motion readings only over HTTPS.
+
+It's set up the way sleep-bank is: a Cloudflare Pages project that deploys the GitHub repo's `main` branch, at `jerk.glizzus.net`. `tofu/main.tf` declares the project, the domain and its DNS record, and `wrangler.jsonc` points at `site/`. None of it has been applied yet.
+
+The page is a home screen app: `site/manifest.webmanifest`, the icons, and `site/sw.js`, which keeps a copy so it opens with no signal. On the iPhone, open it in Safari and use Share > Add to Home Screen. `node scripts/gen-icons.js` redraws the icons.
+
+`./dev.sh` serves it at http://127.0.0.1:5174 on this computer.
+
+The digits are a subset of [Anton](https://github.com/googlefonts/AntonFont), under the SIL Open Font License 1.1.

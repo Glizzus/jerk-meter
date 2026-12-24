@@ -1,0 +1,14 @@
+{
+  "name": "jerk-meter",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "vitest run --maxConcurrency=9"
+  },
+  "devDependencies": {
+    "@sparticuz/chromium": "^158.0.1",
+    "playwright-core": "^1.66.1",
+    "vitest": "^5.1.2"
+  },
+  "type": "module",
+  "private": true
+}

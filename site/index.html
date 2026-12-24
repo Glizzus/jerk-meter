@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en" data-state="off">
+<head>
+<meta charset="utf-8">
+<title>Jerk meter</title>
+<meta name="claude:search" content="A driving smoothness meter for a phone lying flat in a car. One huge number shows how jerky the car's motion is right now, white when smooth and red when rough, on a black screen. Tap once to start. Also called a jerk detector or smooth driving trainer.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="pwa-192x192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+@font-face { font-family: Digits; src: url(digits.woff2) format("woff2"); }
+:root { color-scheme: dark; }
+html, body { height: 100%; margin: 0; background: #000; overflow: hidden; }
+body { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; cursor: pointer; }
+svg { position: fixed; inset: 2.5%; width: 95%; height: 95%; }
+text { font: 100px Digits, sans-serif; text-anchor: middle; fill: #fff; }
+[data-state="off"] text { fill: #3a3a3a; }
+[data-state="red"] text { fill: #ff2618; }
+</style>
+</head>
+<body>
+<svg viewBox="-22 -86 44 86" role="img" aria-label="Jerk, tap to start"><text>0</text></svg>
+<script type="module" src="app.js"></script>
+<script>navigator.serviceWorker?.register("sw.js").catch(() => {});</script>
+</body>
+</html>

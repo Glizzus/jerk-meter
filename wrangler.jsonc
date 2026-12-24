@@ -1,0 +1,10 @@
+{
+  "name": "jerk-meter",
+  "compatibility_date": "2026-12-23",
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": "./site"
+  }
+}

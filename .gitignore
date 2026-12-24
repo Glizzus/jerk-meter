@@ -1,0 +1,6 @@
+node_modules/
+screenshots/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
