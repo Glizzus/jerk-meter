@@ -26,7 +26,7 @@ The phone can point any way and sit a little tilted. Up-and-down motion is ignor
 
 It's set up the way sleep-bank is: a Cloudflare Pages project that deploys the GitHub repo's `main` branch, at `jerk.glizzus.net`. `tofu/main.tf` declares the project, the domain and its DNS record, and `wrangler.jsonc` points at `site/`. To apply it:
 
-1. Allow Cloudflare's GitHub app to read this private repo: on GitHub, Settings > Applications > Cloudflare Workers and Pages > Configure, then add `jerk-meter` under Repository access.
+1. Cloudflare's GitHub app must be able to see this repo. If it's limited to selected repos: on GitHub, Settings > Applications > Cloudflare Workers and Pages > Configure, then add `jerk-meter` under Repository access.
 2. Run `scripts/tofu plan`, then `scripts/tofu apply`.
 
 `scripts/tofu` gets the Cloudflare key through 1Password's Windows CLI (`op://personal/cloudflare/credential`). That key can only make tokens, and it stays in the script's memory. Each run makes its own token, which can edit Pages and glizzus.net's DNS and nothing else, hands only that one to OpenTofu, and deletes it when the run ends. To find the zone it first makes a read-only token that lives a few seconds. No key is in a file, the state or a saved plan. State is a local file in `tofu/`, git-ignored.
