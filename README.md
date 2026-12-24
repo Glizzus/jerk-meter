@@ -1,17 +1,21 @@
 # Jerk meter
 
-One huge number for an iPhone lying flat in the car. It shows how jerky the driving is and turns red when it's rough.
+One huge number for an iPhone lying flat in the car, over a strip of bars. The number shows how jerky the driving is right now and turns red when it's rough. The bars show the last 30 seconds, so a glance tells you whether you jerked recently.
 
 - **Start:** open the page in Safari and tap the number. It's dim gray until readings arrive, then white.
 - **The number:** jerk in m/s³, rounded down. Jerk is how fast acceleration changes, so holding the brake steadily reads near 0 and the lurch as it grabs or lets go reads high.
 - **Red:** 3 and up. Change `RED_AT` at the top of `site/physics.js`.
+- **The bars:** one per second, newest on the right, each as tall as the worst jerk in that second. A bar at 3 or more is red and stays red until it drops off the left. Once a second the strip jumps one step left, with no sliding. Only the newest bar moves in between: it grows the moment you jerk.
+- **Bar height:** the scale is fixed, and a jerk of 12 or more fills the strip. That's `FULL_AT` in `site/bars.js`, four times `RED_AT`, so a bar at the red line is a quarter of the strip.
+- **Gaps:** a second with no readings has no bar. After the screen was locked or another app was open, that time is a gap, and bars older than 30 seconds are gone.
 
 The phone can point any way and sit a little tilted. Up-and-down motion is ignored. Kicks shorter than about 70 ms are dropped, jerk is the slope of acceleration over half a second, and a peak stays up for one second before it fades.
 
 ## Files
 
 - `site/physics.js`: the math
-- `site/app.js`: the sensor, the tap and the number
+- `site/bars.js`: the worst jerk in each of the last 30 seconds
+- `site/app.js`: the sensor, the tap, the number and the bars
 - `site/keepawake.js`: keeps the screen on
 - `site/sw.js`: the saved copy for opening with no signal
 - `test/drive.js`: fake drives

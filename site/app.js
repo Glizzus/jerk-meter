@@ -1,11 +1,14 @@
-// Wires the motion sensor to the number on screen. The math is in physics.js.
+// Wires the motion sensor to the number and the bars on screen. The math is in physics.js and bars.js.
+import { Bars } from "./bars.js";
 import { JerkMeter } from "./physics.js";
 import { keepAwake } from "./keepawake.js";
 
 const root = document.documentElement;
 const number = document.querySelector("text");
-const svg = document.querySelector("svg");
+const svg = document.querySelector("#number");
+const strip = document.querySelector("#bars");
 const meter = new JerkMeter();
+const bars = new Bars();
 let listening = false;
 let lastReading = -Infinity;
 
@@ -28,13 +31,44 @@ function fit() {
   svg.setAttribute("viewBox", `${-left} ${-top} ${left + box.actualBoundingBoxRight} ${top + box.actualBoundingBoxDescent}`);
 }
 
+// One rectangle per second, oldest on the left. Only what changed is touched, and
+// nothing is animated: the strip jumps a step when the clock passes a whole second.
+const rects = bars.at(0).map((_, i) => {
+  const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  rect.setAttribute("x", i + 0.1);
+  rect.setAttribute("width", 0.8);
+  rect.setAttribute("height", 0);
+  return strip.appendChild(rect);
+});
+const SMALLEST = 3; // a second with readings and no jerk still shows, as a sliver
+function drawBars() {
+  bars.at(Date.now()).forEach((bar, i) => {
+    const height = bar ? Math.max(SMALLEST, Math.round(bar.height * 100)) : 0;
+    const rect = rects[i];
+    if (+rect.getAttribute("height") !== height) {
+      rect.setAttribute("height", height);
+      rect.setAttribute("y", 100 - height);
+    }
+    rect.toggleAttribute("data-red", !!bar?.red);
+  });
+}
+// Step the strip just as each whole second starts, also when no readings arrive.
+(function step() {
+  drawBars();
+  setTimeout(step, 1000 - (Date.now() % 1000));
+})();
+
 function onMotion(e) {
   const a = e.acceleration;
   const g = e.accelerationIncludingGravity;
   if (a?.x == null || g?.x == null) return;
   lastReading = performance.now();
   const r = meter.add(e.timeStamp, [a.x, a.y, a.z], [g.x, g.y, g.z]);
-  if (r) show(String(r.shown), r.red ? "red" : "live");
+  if (!r) return;
+  // The phone's own clock keeps running while it's locked, so a pause leaves a gap in the bars.
+  bars.add(Date.now(), r.jerk);
+  show(String(r.shown), r.red ? "red" : "live");
+  drawBars();
 }
 
 setInterval(() => {

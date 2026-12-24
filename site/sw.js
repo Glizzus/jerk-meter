@@ -5,6 +5,7 @@ const CACHE = "jerk-meter";
 const FILES = [
   "./",
   "app.js",
+  "bars.js",
   "physics.js",
   "keepawake.js",
   "digits.woff2",

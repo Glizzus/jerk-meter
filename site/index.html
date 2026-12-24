@@ -16,14 +16,19 @@
 :root { color-scheme: dark; }
 html, body { height: 100%; margin: 0; background: #000; overflow: hidden; }
 body { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; cursor: pointer; }
-svg { position: fixed; inset: 2.5%; width: 95%; height: 95%; }
+svg { position: fixed; left: 2.5%; width: 95%; }
+#number { top: 2.5%; height: 74%; }
+#bars { bottom: 2.5%; height: 18%; }
+rect { fill: #5a5a5a; }
+rect[data-red] { fill: #ff2618; }
 text { font: 100px Digits, sans-serif; text-anchor: middle; fill: #fff; }
 [data-state="off"] text { fill: #3a3a3a; }
 [data-state="red"] text { fill: #ff2618; }
 </style>
 </head>
 <body>
-<svg viewBox="-22 -86 44 86" role="img" aria-label="Jerk, tap to start"><text>0</text></svg>
+<svg id="number" viewBox="-22 -86 44 86" role="img" aria-label="Jerk, tap to start"><text>0</text></svg>
+<svg id="bars" viewBox="0 0 30 100" preserveAspectRatio="none" aria-hidden="true"></svg>
 <script type="module" src="app.js"></script>
 <script>navigator.serviceWorker?.register("sw.js").catch(() => {});</script>
 </body>

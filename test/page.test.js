@@ -105,9 +105,23 @@ const tap = (page) => page.touchscreen.tap(200, 200);
 const state = (page) => page.evaluate(() => document.documentElement.dataset.state);
 const color = (page) => page.evaluate(() => getComputedStyle(document.querySelector("text")).fill);
 
-/** Share of the screen's width and height covered by lit pixels. */
-async function coverage(page) {
-  const png = (await page.screenshot()).toString("base64");
+/** The bars on screen, oldest first: "gray", "red" or null for a gap. */
+const strip = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("#bars rect")].map((r) =>
+      +r.getAttribute("height") ? (r.hasAttribute("data-red") ? "red" : "gray") : null,
+    ),
+  );
+/** Where the digits and the strip of bars are, in screen pixels. */
+const boxes = (page) =>
+  page.evaluate(() => {
+    const box = (el) => (({ left, right, top, bottom }) => ({ left, right, top, bottom }))(el.getBoundingClientRect());
+    return { digits: box(document.querySelector("#number")), bars: box(document.querySelector("#bars")) };
+  });
+
+/** Share of the width and height covered by lit pixels, in the part of the screen above `bottom`. */
+async function coverage(page, bottom) {
+  const png = (await page.screenshot({ clip: { x: 0, y: 0, width: page.viewportSize().width, height: bottom } })).toString("base64");
   return page.evaluate(async (data) => {
     const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
     const c = new OffscreenCanvas(img.width, img.height).getContext("2d");
@@ -130,16 +144,20 @@ describe.concurrent("fake drives through the real page", () => {
     await tap(page);
     const seen = await page.evaluate((rs) => window.play(rs), readings(name, { yaw: 37, pitch: 4, roll: -3 }));
     const top = Math.max(...seen.map(([n]) => +n));
-    console.log(`${name}: peak ${top}, ${seen.some(([, s]) => s === "red") ? "red" : "white"}`);
+    const bars = await strip(page);
+    console.log(`${name}: peak ${top}, ${seen.some(([, s]) => s === "red") ? "red" : "white"}, bars ${bars.map((b) => (b ? b[0] : ".")).join("")}`);
     expect(seen.some(([, s]) => s === "live")).toBe(true);
     expect(seen.some(([, s]) => s === "red")).toBe(red.includes(name));
+    // The number and the bars never disagree about whether there was a jerk.
+    expect(bars.includes("red")).toBe(red.includes(name));
+    expect(bars.filter(Boolean).length).toBeGreaterThanOrEqual(DRIVES[name].secs - 2);
     expect(page.errors).toEqual([]);
     await page.close();
   });
 });
 
 describe("the screen", () => {
-  test("shows one number and nothing else, filling the screen", { timeout: 30000 }, async () => {
+  test("shows one big number over a strip of bars, with no words and no overlap", { timeout: 30000 }, async () => {
     for (const [name, viewport] of Object.entries({ portrait: PORTRAIT, landscape: LANDSCAPE })) {
       const page = await open({ viewport });
       await tap(page);
@@ -147,8 +165,17 @@ describe("the screen", () => {
         await page.evaluate((rs) => window.play(rs), readings(drive).filter((r) => r.t < secs * 1000));
         const text = await page.evaluate(() => document.documentElement.innerText);
         expect(text.trim()).toMatch(new RegExp(`^\\d{${digits}}$`));
-        const { wide, tall } = await coverage(page);
-        console.log(`${name}, ${digits} digit: ${Math.round(wide * 100)}% wide, ${Math.round(tall * 100)}% tall`);
+        const { digits: number, bars } = await boxes(page);
+        expect(await page.evaluate(() => document.querySelectorAll("#bars rect").length)).toBe(30);
+        // The bars sit along the bottom, inside the screen, and the digits end above them.
+        expect(number.bottom).toBeLessThanOrEqual(bars.top);
+        expect(bars.bottom).toBeLessThanOrEqual(viewport.height);
+        expect([bars.left, bars.right]).toEqual([viewport.width * 0.025, viewport.width * 0.975]);
+        // The number is by far the biggest thing: its part of the screen is over 3 times the strip's height...
+        expect(bars.top / (bars.bottom - bars.top)).toBeGreaterThan(3);
+        // ...and the digits fill that part in one direction.
+        const { wide, tall } = await coverage(page, bars.top);
+        console.log(`${name}, ${digits} digit: ${Math.round(wide * 100)}% wide, ${Math.round(tall * 100)}% tall of the part above the bars`);
         expect(Math.max(wide, tall)).toBeGreaterThan(0.9);
         expect(await color(page)).toBe(digits === 2 ? "rgb(255, 38, 24)" : "rgb(255, 255, 255)");
         await page.screenshot({ path: join(SHOTS, `${name}-${drive}.png`) });
@@ -156,6 +183,54 @@ describe("the screen", () => {
       }
       await page.close();
     }
+  });
+
+  test("the bars step once a second without sliding, and the newest one is live", { timeout: 30000 }, async () => {
+    const page = await open();
+    expect(await strip(page)).toEqual(Array(30).fill(null));
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector("#bars rect")).transitionDuration)).toBe("0s");
+    expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+    await tap(page);
+    // Start just after a whole second, so the stab at 2.0 to 3.2 s lands in known seconds.
+    await page.waitForFunction(() => Date.now() % 1000 < 100);
+    const stab = readings("brakeStab");
+    const samples = await page.evaluate(async (rs) => {
+      const read = () => [...document.querySelectorAll("#bars rect")].map((r) => [+r.getAttribute("height"), r.hasAttribute("data-red")]);
+      const seen = [];
+      const timer = setInterval(() => seen.push({ second: Math.floor(Date.now() / 1000), bars: read() }), 50);
+      await window.play(rs);
+      await new Promise((ok) => setTimeout(ok, 2500));
+      clearInterval(timer);
+      return seen;
+    }, stab);
+    const newestHeights = new Map();
+    let steps = 0;
+    for (const [i, now] of samples.entries()) {
+      // The live bar grows within its second and never shrinks.
+      const heights = newestHeights.get(now.second) ?? [];
+      newestHeights.set(now.second, [...heights, now.bars.at(-1)[0]]);
+      // Between two looks, the older bars are all where they were or all one place to the left.
+      const before = samples[i - 1];
+      if (!before || now.second > before.second + 1) continue;
+      const settled = (s, from, to) => JSON.stringify(s.bars.slice(from, to));
+      const stayed = settled(now, 0, -1) === settled(before, 0, -1);
+      const stepped = settled(now, 0, -2) === settled(before, 1, -1);
+      if (now.second === before.second) expect(stayed || stepped).toBe(true);
+      else expect(stepped || (stayed && i + 1 < samples.length)).toBe(true);
+      steps += stepped && !stayed;
+    }
+    // It stepped once for each second that passed, give or take the one in progress.
+    const seconds = samples.at(-1).second - samples[0].second;
+    expect(Math.abs(steps - seconds)).toBeLessThanOrEqual(1);
+    for (const heights of newestHeights.values()) expect(heights).toEqual(heights.toSorted((a, b) => a - b));
+    // After the drive ends the red bars are still there, further left, with gaps behind them.
+    const end = samples.at(-1).bars;
+    const reds = end.flatMap(([, isRed], i) => (isRed ? [i] : []));
+    expect(reds.length).toBeGreaterThanOrEqual(1);
+    expect(reds.at(-1)).toBeLessThan(27);
+    expect(end.slice(-2).map(([height]) => height)).toEqual([0, 0]);
+    await page.screenshot({ path: join(SHOTS, "portrait-after-a-stab.png") });
+    await page.close();
   });
 
   test("is dim until the first tap, asks from that tap, and dims when readings stop", async () => {
