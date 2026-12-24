@@ -7,7 +7,7 @@ The master key in 1Password can create tokens. It is read into this process's
 memory and nowhere else: no file, no argument, no environment variable. It is
 used to make a token that can only edit Pages
 and glizzus.net's DNS and expires in an hour, and to delete that token when the
-run ends, also when it fails. OpenTofu gets only the one-hour token, in its
+run ends, also when it fails. The master key itself is never deleted or changed. OpenTofu gets only the one-hour token, in its
 environment as CLOUDFLARE_API_TOKEN, which the provider reads by itself. It is
 not an OpenTofu variable, so it can't reach the state or a saved plan.
 """
@@ -89,7 +89,10 @@ def make_token(key, purpose, minutes, policies):
 
 
 def delete_token(key, token_id):
+    """Deletes one token this run made, by the id Cloudflare gave when it made it. Never the master key."""
     try:
+        if token_id == cloudflare(key, "GET", "/user/tokens/verify")["id"]:
+            raise RuntimeError("that id is the master key's own")
         cloudflare(key, "DELETE", f"/user/tokens/{token_id}")
     except RuntimeError as error:
         print(f"scripts/tofu: a token of this run wasn't deleted ({error}). It expires within the hour.", file=sys.stderr)
