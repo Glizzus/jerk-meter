@@ -10,26 +10,17 @@ terraform {
   }
 }
 
-variable "cloudflare_api_token" {
-  type        = string
-  description = <<-EOT
-    Cloudflare API token. Required permissions:
-      - Account / Cloudflare Pages: Edit  (create + deploy the Pages project)
-      - Zone / Zone: Read                 (the glizzus.net zone data source)
-      - Zone / DNS: Edit                  (the jerk.glizzus.net record)
-    Scope the token to the glizzus.net zone.
-  EOT
-  sensitive   = true
-}
-
 variable "cloudflare_account_id" {
   type        = string
-  description = "Cloudflare account that owns the glizzus.net zone and the Pages project."
+  description = "Cloudflare account that owns the glizzus.net zone and the Pages project. scripts/tofu looks it up."
 }
 
-provider "cloudflare" {
-  api_token = var.cloudflare_api_token
-}
+# Reads the token from CLOUDFLARE_API_TOKEN. scripts/tofu makes one for each run:
+#   - Account / Cloudflare Pages: Edit  (create + deploy the Pages project)
+#   - Zone / Zone: Read                 (the glizzus.net zone data source)
+#   - Zone / DNS: Edit                  (the jerk.glizzus.net record)
+# It is not a variable, so it can't land in the state or a saved plan.
+provider "cloudflare" {}
 
 # The zone already exists (registered and configured outside this config);
 # read it, never manage it.

@@ -1,31 +1,159 @@
-#!/usr/bin/env bash
-# Usage: scripts/tofu <tofu args...>, for example scripts/tofu plan
-# Runs OpenTofu in tofu/ with the Cloudflare token read from 1Password.
-# The token goes to that one process as TF_VAR_cloudflare_api_token. It is never printed or written.
-set -euo pipefail
+#!/usr/bin/env python3
+"""Usage: scripts/tofu <tofu args...>, for example scripts/tofu plan
 
-ITEM="op://Infra/cloudflare/credential"
-here="$(dirname "$(readlink -f "$0")")"
-dir="$here/../tofu"
-vars="$dir/terraform.tfvars"
-die() { echo "scripts/tofu: $*" >&2; exit 1; }
+Runs OpenTofu in tofu/ with a Cloudflare token made for that one run.
 
-command -v tofu >/dev/null || die "tofu isn't installed or isn't on PATH."
+The master key in 1Password can create tokens. It is read into this process's
+memory and nowhere else: no file, no argument, no environment variable. It is
+used to make a token that can only edit Pages
+and glizzus.net's DNS and expires in an hour, and to delete that token when the
+run ends, also when it fails. OpenTofu gets only the one-hour token, in its
+environment as CLOUDFLARE_API_TOKEN, which the provider reads by itself. It is
+not an OpenTofu variable, so it can't reach the state or a saved plan.
+"""
+import datetime
+import glob
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import urllib.error
+import urllib.request
 
-# These need no token.
-case "${1:-}" in
-  init | validate | fmt | version | providers | "") exec tofu -chdir="$dir" "$@" ;;
-esac
+ITEM = "op://personal/cloudflare/credential"
+ZONE = "glizzus.net"
+API = "https://api.cloudflare.com/client/v4"
+NEEDS_NO_TOKEN = {"init", "validate", "fmt", "version", "providers"}
+# Cloudflare's names for the permissions: edit Pages on the account, read the zone, edit its DNS.
+ACCOUNT_GROUPS = ["Pages Write"]
+ZONE_GROUPS = ["Zone Read", "DNS Write"]
+DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "tofu")
 
-if [ -f "$vars" ] && grep -Eq '^[[:space:]]*cloudflare_api_token[[:space:]]*=' "$vars"; then
-  die "remove the cloudflare_api_token line from tofu/terraform.tfvars. A value there overrides 1Password."
-fi
-grep -Eq '^[[:space:]]*cloudflare_account_id[[:space:]]*=[[:space:]]*"[^"]+"' "$vars" 2>/dev/null ||
-  die "fill in cloudflare_account_id in tofu/terraform.tfvars."
 
-# This is WSL, so the Windows 1Password CLI answers, and its output ends in a carriage return.
-command -v op.exe >/dev/null || die "op.exe (the 1Password CLI for Windows) isn't on PATH."
-token="$(op.exe read "$ITEM" | tr -d '\r\n')" || die "1Password didn't give $ITEM. Is the app unlocked and the item there?"
-[ -n "$token" ] || die "$ITEM is empty."
+def die(message):
+    sys.exit(f"scripts/tofu: {message}")
 
-TF_VAR_cloudflare_api_token="$token" exec tofu -chdir="$dir" "$@"
+
+def find(*names):
+    return next((path for path in map(shutil.which, names) if path), None)
+
+
+def cloudflare(key, method, path, body=None):
+    """One call to Cloudflare. Errors carry Cloudflare's messages only, never a key or a reply."""
+    request = urllib.request.Request(
+        API + path,
+        method=method,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as reply:
+            return json.load(reply)["result"]
+    except urllib.error.HTTPError as error:
+        try:
+            messages = "; ".join(e.get("message", "") for e in json.load(error)["errors"])
+        except Exception:
+            messages = ""
+        raise RuntimeError(f"Cloudflare refused {method} {path.split('?')[0]} ({error.code}) {messages}") from None
+    except urllib.error.URLError as error:
+        raise RuntimeError(f"couldn't reach Cloudflare: {error.reason}") from None
+
+
+def read_master_key():
+    # This is WSL, so the Windows CLI answers, through the 1Password app. A fresh
+    # install isn't on WSL's path until WSL restarts, so look where winget puts it too.
+    op = find("op.exe") or next(
+        iter(glob.glob("/mnt/c/Users/*/AppData/Local/Microsoft/WinGet/Links/op.exe")), None
+    )
+    if not op:
+        die("op.exe (the 1Password CLI for Windows) isn't installed.")
+    done = subprocess.run([op, "read", ITEM], stdout=subprocess.PIPE)
+    key = done.stdout.decode().strip()
+    if done.returncode or not key:
+        die(f"1Password didn't give {ITEM}. Is the app unlocked, and its CLI integration on?")
+    return key
+
+
+def make_token(key, purpose, minutes, policies):
+    now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+    return cloudflare(key, "POST", "/user/tokens", {
+        "name": f"jerk-meter scripts/tofu {purpose} {now:%Y-%m-%d %H:%M:%S}Z (deletes itself)",
+        "expires_on": (now + datetime.timedelta(minutes=minutes)).isoformat().replace("+00:00", "Z"),
+        "policies": [
+            {"effect": "allow", "resources": {resource: "*"}, "permission_groups": [{"id": i} for i in groups]}
+            for resource, groups in policies
+        ],
+    })
+
+
+def delete_token(key, token_id):
+    try:
+        cloudflare(key, "DELETE", f"/user/tokens/{token_id}")
+    except RuntimeError as error:
+        print(f"scripts/tofu: a token of this run wasn't deleted ({error}). It expires within the hour.", file=sys.stderr)
+
+
+def mint(key):
+    """Makes this run's token. Returns its id, its value and the account id."""
+    ids = {g["name"]: g["id"] for g in cloudflare(key, "GET", "/user/tokens/permission_groups")}
+    missing = [name for name in ACCOUNT_GROUPS + ZONE_GROUPS if name not in ids]
+    if missing:
+        raise RuntimeError(f"Cloudflare has no permission named {', '.join(missing)}.")
+
+    # The master key can make tokens but can't see zones. So a first token, which can
+    # only read zones and lives for these few lines, finds the zone and its account.
+    lookup = make_token(key, "lookup", 10, [("com.cloudflare.api.account.zone.*", [ids["Zone Read"]])])
+    try:
+        zones = cloudflare(lookup["value"], "GET", f"/zones?name={ZONE}")
+    finally:
+        delete_token(key, lookup["id"])
+    if len(zones) != 1:
+        raise RuntimeError(f"found {len(zones)} zones named {ZONE}, not 1.")
+    zone, account = zones[0]["id"], zones[0]["account"]["id"]
+
+    token = make_token(key, "run", 60, [
+        (f"com.cloudflare.api.account.{account}", [ids[name] for name in ACCOUNT_GROUPS]),
+        (f"com.cloudflare.api.account.zone.{zone}", [ids[name] for name in ZONE_GROUPS]),
+    ])
+    return token["id"], token["value"], account
+
+
+def main():
+    args = sys.argv[1:]
+    tofu = find("tofu", "terraform")
+    if not tofu:
+        die("neither tofu nor terraform is on PATH.")
+    if os.path.basename(tofu) != "tofu":
+        print("scripts/tofu: tofu isn't installed, using terraform.", file=sys.stderr)
+    command = [tofu, f"-chdir={DIR}", *args]
+    if not args or args[0] in NEEDS_NO_TOKEN:
+        os.execv(tofu, command)
+
+    key = read_master_key()
+    try:
+        token_id, token, account = mint(key)
+    except RuntimeError as error:
+        die(error)
+
+    child = None
+
+    def forward(signum, _frame):
+        # Ctrl-C reaches the child by itself. Wait for it, so the token is still deleted below.
+        if child and signum != signal.SIGINT:
+            child.send_signal(signum)
+
+    for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(signum, forward)
+    try:
+        env = {**os.environ, "CLOUDFLARE_API_TOKEN": token, "TF_VAR_cloudflare_account_id": account}
+        child = subprocess.Popen(command, env=env)
+        code = child.wait()
+    finally:
+        delete_token(key, token_id)
+    sys.exit(code)
+
+
+if __name__ == "__main__":
+    main()

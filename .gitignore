@@ -4,3 +4,4 @@ screenshots/
 *.tfstate
 *.tfstate.*
 *.tfvars
+*.tfplan
