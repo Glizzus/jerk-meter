@@ -24,7 +24,14 @@ The phone can point any way and sit a little tilted. Up-and-down motion is ignor
 
 `site/` is plain files, with no build step. Any HTTPS host works. iPhones give motion readings only over HTTPS.
 
-It's set up the way sleep-bank is: a Cloudflare Pages project that deploys the GitHub repo's `main` branch, at `jerk.glizzus.net`. `tofu/main.tf` declares the project, the domain and its DNS record, and `wrangler.jsonc` points at `site/`. To apply it, fill in `tofu/terraform.tfvars` (git-ignored) and run `tofu init && tofu plan && tofu apply` in `tofu/`. State is a local file there, also git-ignored. The repo is private, so Cloudflare's GitHub app must be allowed to read it first.
+It's set up the way sleep-bank is: a Cloudflare Pages project that deploys the GitHub repo's `main` branch, at `jerk.glizzus.net`. `tofu/main.tf` declares the project, the domain and its DNS record, and `wrangler.jsonc` points at `site/`. To apply it:
+
+1. Keep the Cloudflare API token in 1Password, in the `Infra` vault, as item `cloudflare`, field `credential`. It needs Account / Cloudflare Pages: Edit, plus Zone / Zone: Read and Zone / DNS: Edit on glizzus.net.
+2. Put the account ID in `tofu/terraform.tfvars` (git-ignored).
+3. Allow Cloudflare's GitHub app to read this private repo.
+4. Run `scripts/tofu init`, then `scripts/tofu plan`, then `scripts/tofu apply`.
+
+`scripts/tofu` reads the token with `op.exe` and hands it to that one OpenTofu run, so it's never in a file. State is a local file in `tofu/`, also git-ignored.
 
 The page is a home screen app: `site/manifest.webmanifest`, the icons, and `site/sw.js`, which keeps a copy so it opens with no signal. On the iPhone, open it in Safari and use Share > Add to Home Screen. `node scripts/gen-icons.js` redraws the icons.
 
