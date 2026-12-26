@@ -75,11 +75,13 @@ describe.each(POSES)("fake drives, phone at $yaw° / $pitch° / $roll°", (pose)
   test.each(["parked", "cruising", "smoothStop", "easyTurn", "pothole"])("%s stays white", (name) => {
     expect(peak(run(name, pose))).toBeLessThan(RED_AT);
   });
-  test.each(["lurchStop", "brakeStab", "sharpTurn"])("%s goes red", (name) => {
+  test.each(["lurchStop", "brakeTap", "brakeStab", "sharpTurn"])("%s goes red", (name) => {
     expect(peak(run(name, pose))).toBeGreaterThan(RED_AT);
   });
-  test("holding the brake hard and steady reads near zero", () => {
+  test("holding the brake hard and steady reads no more than cruising", () => {
+    // With the short window, road buzz alone reads up to about 1.4, braking or not.
     const held = run("steadyHardBrake", pose).filter((r) => r.s > 4.8 && r.s < 7.4);
-    expect(peak(held)).toBeLessThan(1);
+    expect(peak(held)).toBeLessThan(2);
+    expect(peak(held)).toBeLessThan(peak(run("cruising", pose)) + 0.5);
   });
 });

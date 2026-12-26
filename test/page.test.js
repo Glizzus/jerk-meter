@@ -138,7 +138,7 @@ async function coverage(page, bottom) {
 }
 
 describe.concurrent("fake drives through the real page", () => {
-  const red = ["lurchStop", "brakeStab", "sharpTurn", "steadyHardBrake"];
+  const red = ["lurchStop", "brakeTap", "brakeStab", "sharpTurn", "steadyHardBrake"];
   test.each(Object.keys(DRIVES))("%s", { timeout: 30000 }, async (name) => {
     const page = await open();
     await tap(page);

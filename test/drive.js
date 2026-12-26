@@ -19,6 +19,9 @@ const ease = (t, a, b) => {
 const bump = (t, at, len, size) =>
   t >= at && t < at + len ? size * Math.sin((Math.PI * (t - at)) / len) : 0;
 
+/** A smooth pulse (sine squared): zero at both ends, `size` in the middle. */
+const pulse = (t, at, len, size) => (t >= at && t < at + len ? size * Math.sin((Math.PI * (t - at)) / len) ** 2 : 0);
+
 // Each drive gives car acceleration [forward, left, up] in m/s² at time t in seconds.
 export const DRIVES = {
   parked: { secs: 4, noise: 0.05, at: () => [0, 0, 0] },
@@ -27,6 +30,8 @@ export const DRIVES = {
   smoothStop: { secs: 8, at: (t) => [-2 * (ease(t, 1.5, 3) - ease(t, 5, 6.5)), 0, 0] },
   // Same braking, never eased off: the car stops and the deceleration vanishes at once.
   lurchStop: { secs: 7, at: (t) => [-2 * (ease(t, 1.5, 3) - ease(t, 5, 5.1)), 0, 0] },
+  // A quick tap on the brake: 2 m/s² at its peak, there and gone in 0.3 s.
+  brakeTap: { secs: 5, at: (t) => [-pulse(t, 2, 0.3, 2), 0, 0] },
   brakeStab: { secs: 5, at: (t) => [-5 * (ease(t, 2, 2.3) - ease(t, 2.8, 3.2)), 0, 0] },
   // Hard braking held steady. Harsh in g, but the middle of it has no jerk.
   steadyHardBrake: { secs: 9, at: (t) => [-5 * (ease(t, 1.5, 4) - ease(t, 7.5, 9)), 0, 0] },

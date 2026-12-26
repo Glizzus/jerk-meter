@@ -48,11 +48,11 @@ describe("bars", () => {
 
   test("red follows the number's rule, and the height scale is fixed and capped", () => {
     const bars = new Bars();
-    const samples = [0, 2.99, 3, 3.5, FULL_AT, 50];
+    const samples = [0, RED_AT - 0.01, RED_AT, RED_AT + 0.5, FULL_AT, 50];
     samples.forEach((jerk, i) => bars.add(i * 1000, jerk));
     const list = bars.at(5_000).slice(-samples.length);
     expect(list.map((bar) => bar.red)).toEqual(samples.map((jerk) => Math.floor(jerk) >= RED_AT));
-    expect(list.map((bar) => bar.height)).toEqual([0, 2.99 / FULL_AT, 3 / FULL_AT, 3.5 / FULL_AT, 1, 1]);
+    expect(list.map((bar) => bar.height)).toEqual([0, (RED_AT - 0.01) / FULL_AT, RED_AT / FULL_AT, (RED_AT + 0.5) / FULL_AT, 1, 1]);
     expect(RED_AT / FULL_AT).toBeGreaterThanOrEqual(0.2); // a bar at the red line is easy to see
   });
 

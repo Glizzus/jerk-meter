@@ -4,12 +4,12 @@
 // The lurch when the braking starts or lets go is not.
 
 /** The number turns red here, in m/s³. This is the one to change after a real drive. */
-export const RED_AT = 3;
+export const RED_AT = 4;
 
 export const DEFAULTS = {
   redAt: RED_AT,
   medianSamples: 9, // throws out kicks shorter than about 70 ms at 60 Hz (potholes)
-  windowMs: 500, // jerk is the slope of acceleration over this long
+  windowMs: 200, // jerk is the slope of acceleration over this long; short, so a quick jab shows
   maxGapMs: 250, // a longer pause between readings starts over
   holdMs: 1000, // a peak stays up this long, so a glance catches it
   fadeMs: 600, // then falls away with this time constant
