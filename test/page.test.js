@@ -6,11 +6,12 @@ import { extname, join } from "node:path";
 import chromiumBinary from "@sparticuz/chromium";
 import { chromium } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { DRIVES, readings } from "./drive.js";
+import { DRIVES, fromRecording, readings } from "./drive.js";
 
 const SITE = join(import.meta.dirname, "../site");
 const SHOTS = join(import.meta.dirname, "../screenshots");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".woff2": "font/woff2" };
+const COMMIT = (await readFile(join(SITE, "commit.js"), "utf8")).match(/COMMIT = "(.*)"/)[1];
 const PORTRAIT = { width: 390, height: 664 };
 const LANDSCAPE = { width: 750, height: 342 };
 let server, browser, url;
@@ -18,7 +19,8 @@ let server, browser, url;
 beforeAll(async () => {
   mkdirSync(SHOTS, { recursive: true });
   server = createServer(async (req, res) => {
-    const path = req.url === "/" ? "/index.html" : req.url;
+    const { pathname } = new URL(req.url, "http://x");
+    const path = pathname === "/" ? "/index.html" : pathname;
     try {
       const body = await readFile(join(SITE, path));
       res.writeHead(200, { "content-type": TYPES[extname(path)] ?? "text/plain" }).end(body);
@@ -79,6 +81,7 @@ function fakePhone({ answer, wakeLock, claude }) {
             new DeviceMotionEvent("devicemotion", {
               acceleration: { x, y, z },
               accelerationIncludingGravity: { x: gx, y: gy, z: gz },
+              rotationRate: { alpha: 1, beta: -2, gamma: 0.5 },
               interval: 1000 / 60,
             }),
           );
@@ -97,7 +100,7 @@ async function open(options = {}) {
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
   await page.addInitScript(fakePhone, { answer: "granted", wakeLock: true, ...options });
-  await page.goto(url);
+  await page.goto(url + (options.record ? "?record" : ""));
   await page.evaluate(() => document.fonts.ready);
   return page;
 }
@@ -270,6 +273,82 @@ describe("the screen", () => {
     await tap(page);
     await page.waitForFunction(() => document.querySelector("video"));
     expect(await page.evaluate(() => navigator.audioSession.type)).toBe("ambient");
+    expect(page.errors).toEqual([]);
+    await page.close();
+  });
+
+  test("has no record dot unless the address ends in ?record", async () => {
+    const page = await open();
+    await tap(page);
+    await page.evaluate((rs) => window.play(rs), readings("cruising").slice(0, 60));
+    expect(await page.locator("#rec").count()).toBe(0);
+    await page.close();
+  });
+});
+
+describe("record mode", () => {
+  const drive = readings("brakeStab", { yaw: 37 });
+
+  test("the dot saves every reading as a file that names the commit", { timeout: 30000 }, async () => {
+    const page = await open({ record: true });
+    const dot = page.locator("#rec");
+    expect(await dot.getAttribute("data-on")).toBeNull();
+    // Nothing to save yet, so a tap on the dot saves nothing.
+    await dot.tap();
+    await tap(page);
+    const seen = await page.evaluate((rs) => window.play(rs), drive);
+    expect(seen.some(([text, s]) => s === "red" && /^\d+$/.test(text))).toBe(true);
+    expect(await dot.getAttribute("data-on")).toBe("");
+
+    const [download] = await Promise.all([page.waitForEvent("download"), dot.tap()]);
+    expect(download.suggestedFilename()).toMatch(new RegExp(`^jerk-\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\d-${COMMIT.slice(0, 7)}\\.csv$`));
+    const csv = await readFile(await download.path(), "utf8");
+    const { about, readings: saved } = fromRecording(csv);
+    expect(about.commit).toBe(COMMIT);
+    expect(Math.abs(Date.parse(about.started) - Date.now())).toBeLessThan(60000);
+    expect(JSON.parse(about.settings).windowMs).toBe(200);
+    expect(csv).toContain(",1,-2,0.5,");
+    // Every reading is there, as the phone gave it.
+    expect(saved.length).toBe(drive.length);
+    for (const [i, r] of saved.entries())
+      for (const k of [0, 1, 2]) {
+        expect(r.acc[k]).toBeCloseTo(drive[i].acc[k], 5);
+        expect(r.accG[k]).toBeCloseTo(drive[i].accG[k], 5);
+      }
+    // The jerk column is what the screen showed: the stab is in it.
+    expect(Math.max(...saved.map((r) => r.jerk ?? 0))).toBeGreaterThan(4);
+
+    // Saving drops nothing: a second save after more driving has the first drive and the new readings.
+    await page.evaluate((rs) => window.play(rs), readings("cruising").slice(0, 60));
+    const [again] = await Promise.all([page.waitForEvent("download"), dot.tap()]);
+    expect(fromRecording(await readFile(await again.path(), "utf8")).readings.length).toBe(drive.length + 60);
+    expect(page.errors).toEqual([]);
+    await page.close();
+  });
+
+  test("on an iPhone the file goes to the share sheet, and closing the sheet is no error", async () => {
+    const page = await open({ record: true });
+    await page.evaluate(() => {
+      window.shared = [];
+      navigator.canShare = (data) => data.files?.length === 1;
+      navigator.share = async ({ files }) => {
+        window.shared.push([files[0].name, files[0].type, await files[0].text()]);
+        if (window.shared.length === 2) throw new DOMException("closed", "AbortError");
+      };
+    });
+    await tap(page);
+    await page.evaluate((rs) => window.play(rs), drive.slice(0, 90));
+    let downloads = 0;
+    page.on("download", () => downloads++);
+    await page.locator("#rec").tap();
+    await page.locator("#rec").tap();
+    await page.waitForFunction(() => window.shared.length === 2);
+    const [name, type, text] = await page.evaluate(() => window.shared[0]);
+    expect(name).toContain(COMMIT.slice(0, 7));
+    expect(type).toBe("text/csv");
+    expect(fromRecording(text).readings.length).toBe(90);
+    await page.waitForTimeout(300);
+    expect(downloads).toBe(0);
     expect(page.errors).toEqual([]);
     await page.close();
   });

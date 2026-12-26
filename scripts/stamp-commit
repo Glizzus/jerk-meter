@@ -1,0 +1,16 @@
+#!/bin/sh
+# Writes the commit being built into site/commit.js, so a recording can say which
+# version of the math made it. Cloudflare Pages runs this as its build command.
+# Don't commit the file it writes: the copy in git says "unknown".
+set -eu
+cd "$(dirname "$0")/.."
+commit=${CF_PAGES_COMMIT_SHA:-$(git rev-parse HEAD)}
+case $commit in
+  *[!0-9a-f]* | "") echo "stamp-commit: not a commit: $commit" >&2; exit 1 ;;
+esac
+cat > site/commit.js <<EOF
+// The commit this copy of the page was built from. Recordings carry it.
+// scripts/stamp-commit wrote this file.
+export const COMMIT = "$commit";
+EOF
+echo "stamp-commit: $commit"

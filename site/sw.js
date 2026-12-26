@@ -7,6 +7,8 @@ const FILES = [
   "app.js",
   "bars.js",
   "physics.js",
+  "record.js",
+  "commit.js",
   "keepawake.js",
   "digits.woff2",
   "manifest.webmanifest",

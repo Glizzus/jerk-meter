@@ -82,3 +82,25 @@ export function readings(name, { yaw = 0, pitch = 0, roll = 0, seed = 1, hz = 60
   }
   return out;
 }
+
+/**
+ * A file saved in record mode, as readings to play back: { t, acc, accG, jerk },
+ * with the file's first lines in `about`. Rows the phone gave no acceleration for are left out.
+ */
+export function fromRecording(csv) {
+  const about = {};
+  const out = [];
+  let names = null;
+  for (const line of csv.split("\n")) {
+    const note = line.match(/^# (.*?): (.*)$/);
+    if (note) about[note[1]] = note[2];
+    else if (!names) names = line.split(",");
+    else if (line) {
+      const cells = line.split(",").map((c) => (c === "" ? null : +c));
+      const row = Object.fromEntries(names.map((n, i) => [n, cells[i]]));
+      if (row.ax === null || row.gx === null) continue;
+      out.push({ t: row.t_ms, acc: [row.ax, row.ay, row.az], accG: [row.gx, row.gy, row.gz], jerk: row.jerk });
+    }
+  }
+  return { about, readings: out };
+}

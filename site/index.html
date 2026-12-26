@@ -24,6 +24,10 @@ rect[data-red] { fill: #ff2618; }
 text { font: 100px Digits, sans-serif; text-anchor: middle; fill: #fff; }
 [data-state="off"] text { fill: #3a3a3a; }
 [data-state="red"] text { fill: #ff2618; }
+/* Record mode only: a ring in the corner, a red dot once readings are being kept. */
+#rec { position: fixed; top: env(safe-area-inset-top, 0px); right: env(safe-area-inset-right, 0px); width: 64px; height: 64px; padding: 0; border: 0; background: none; cursor: pointer; }
+#rec::after { content: ""; display: block; box-sizing: border-box; width: 18px; height: 18px; margin: auto; border: 3px solid #5a5a5a; border-radius: 50%; }
+#rec[data-on]::after { border: 0; background: #ff2618; }
 </style>
 </head>
 <body>

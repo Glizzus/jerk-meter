@@ -47,8 +47,8 @@ resource "cloudflare_pages_project" "jerk_meter" {
   }
 
   build_config = {
-    # plain files: nothing to build, site/ is served as it is
-    build_command   = ""
+    # plain files, served as they are. The one build step writes the commit into site/commit.js.
+    build_command   = "sh scripts/stamp-commit"
     destination_dir = "site"
   }
 
